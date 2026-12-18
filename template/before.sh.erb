@@ -382,6 +382,21 @@ import urllib.request
 
 SEARXNG_PORT = os.environ.get("SEARXNG_PORT", "")
 SEARXNG_URL = f"http://127.0.0.1:{SEARXNG_PORT}/search"
+# Without an explicit "engines" (or "categories") param, SearXNG's search
+# only covers the "general" category -- of the five engines settings.yml
+# enables (see script.sh.erb), only wikipedia is in "general" (confirmed via
+# that instance's own /config endpoint: github/pypi/stackoverflow are "it",
+# arxiv is "science"). So every query here was silently searching wikipedia
+# alone, the exact "only wikipedia actually works" symptom script.sh.erb's
+# settings.yml comment already describes once (that fix -- keep_only +
+# disabled: false -- addressed engine *registration*, not this, a different,
+# unrelated default-category restriction at search time). script.sh.erb
+# generates settings.yml's keep_only list from this same comma string and
+# passes it down as this env var (mcp-servers.json's "env" block) -- one
+# source of truth instead of a second, hand-duplicated copy here; the
+# literal fallback only matters if this is ever invoked without going
+# through that env block.
+SEARXNG_ENGINES = os.environ.get("SEARXNG_ENGINES", "arxiv,github,stackoverflow,pypi,wikipedia")
 SEMANTIC_SCHOLAR_URL = "https://api.semanticscholar.org/graph/v1/paper/search"
 SEMANTIC_SCHOLAR_FIELDS = (
     "title,authors,year,venue,abstract,citationCount,isOpenAccess,openAccessPdf,externalIds"
@@ -475,7 +490,7 @@ def web_search(query, max_results=3, retries=1, backoff_seconds=2.0, per_request
     # unconditional backstop against hanging regardless of what actually
     # went wrong.
     start = time.monotonic()
-    qs = urllib.parse.urlencode({"q": query, "format": "json"})
+    qs = urllib.parse.urlencode({"q": query, "format": "json", "engines": SEARXNG_ENGINES})
     url = f"{SEARXNG_URL}?{qs}"
     last_exc = None
     result = None
@@ -484,14 +499,21 @@ def web_search(query, max_results=3, retries=1, backoff_seconds=2.0, per_request
             with urllib.request.urlopen(url, timeout=per_request_timeout) as resp:
                 data = json.load(resp)
             results = data.get("results", [])[:max_results]
-            result = (
-                "No results found."
-                if not results
-                else "\n".join(
-                    f"- {r.get('title', '(no title)')}\n  {r.get('url', '')}\n  {_truncate(r.get('content', ''))}"
-                    for r in results
-                )
-            )
+            lines = [
+                f"- {r.get('title', '(no title)')}\n  {r.get('url', '')}\n  {_truncate(r.get('content', ''))}"
+                for r in results
+            ]
+            # Wikipedia answers a direct entity query (e.g. "Tufts
+            # University") via its own infobox panel instead of a regular
+            # results entry -- surface that too, or a query that's a clean
+            # match for the one "general"-category engine here would read as
+            # "no results" despite wikipedia having found exactly the thing.
+            # Capped the same way "results" is: this is still one search
+            # call's worth of context budget, not a second, unbounded one.
+            for ib in data.get("infoboxes", [])[:max_results]:
+                ib_url = (ib.get("urls") or [{}])[0].get("url", "")
+                lines.append(f"- {ib.get('infobox', '(no title)')}\n  {ib_url}\n  {_truncate(ib.get('content', ''))}")
+            result = "No results found." if not lines else "\n".join(lines)
             break
         except Exception as exc:
             last_exc = exc

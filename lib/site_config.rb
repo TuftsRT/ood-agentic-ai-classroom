@@ -6,8 +6,13 @@ require 'yaml'
 # this app assumes by default: the class-storage root and its admin-group
 # naming convention (lib/course_storage.rb), the domain suffix appended to
 # the hostname shown on a connection page (view.html.erb), the partition
-# used by the GPU-free student lookup job (submit.yml.erb), and the two
-# container images the Faculty job launches (template/script.sh.erb).
+# used by the GPU-free student lookup job (submit.yml.erb), the two
+# container images the Faculty job launches (template/script.sh.erb), and
+# the OOD-facing hostnames llama-server's --cors-origins must allow
+# (template/script.sh.erb -- required because MCP/tools being enabled makes
+# llama-server default that allowlist to localhost only, which never
+# matches a real client's Origin header once it's behind this site's own
+# reverse proxy).
 #
 # Each constant in DEFAULTS is the value this app actually runs with today
 # -- a site that deploys it unmodified gets exactly today's behavior.
@@ -26,7 +31,9 @@ module SiteConfig
     'connection_host_suffix' => '.pax.tufts.edu',
     'student_lookup_partition' => 'batch,preempt',
     'container_dir' => '/cluster/tufts/apps/container/ai/images',
-    'searxng_image' => '/cluster/tufts/ngc/images/searxng_2026.7.9.sif'
+    'searxng_image' => '/cluster/tufts/ngc/images/searxng_2026.7.9.sif',
+    'cors_allowed_origins' =>
+      'https://ondemand-prod.pax.tufts.edu,https://ondemand-p01.pax.tufts.edu,https://ondemand-p02.pax.tufts.edu'
   }.freeze
 
   # Re-read on every call rather than cached -- this runs inline while
@@ -71,5 +78,9 @@ module SiteConfig
 
   def self.searxng_image
     fetch('searxng_image')
+  end
+
+  def self.cors_allowed_origins
+    fetch('cors_allowed_origins')
   end
 end

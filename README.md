@@ -100,10 +100,14 @@ set only the keys you need (see `lib/site_config.rb` for the full list and
 its Tufts defaults): the class-storage root and its admin-group naming
 convention (`storage_root`, `admin_group_suffix`), the domain suffix shown
 on a connection page's Base URL (`connection_host_suffix`), the partition
-the GPU-free student lookup job uses (`student_lookup_partition`), and the
+the GPU-free student lookup job uses (`student_lookup_partition`), the
 two container images the Faculty job launches (`container_dir`,
-`searxng_image`). An absent `config/site.yml` is exactly today's Tufts
-behavior -- nothing changes until you create one.
+`searxng_image`), and the OOD-facing hostnames llama-server's
+`--cors-origins` must allow (`cors_allowed_origins` -- a student's browser
+reaches it through this site's own OOD reverse proxy, never localhost, so
+this needs to list every hostname your OOD installation is reachable at).
+An absent `config/site.yml` is exactly today's Tufts behavior -- nothing
+changes until you create one.
 
 **The model catalog -- edit `lib/class_tiers.rb` directly.** Its GGUF model
 paths, mmproj paths, and Slurm `--constraint` GPU-type strings are a

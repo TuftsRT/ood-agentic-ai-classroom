@@ -243,6 +243,25 @@ being present there). What *is* enforced, and doesn't depend on guessing
 the image's contents: the read-only `$PWD` bind described above applies to
 this subprocess too.
 
+**CORS: widened, not loosened.** `--mcp-servers-config` being set at all
+makes `llama-server` default its CORS allowlist to localhost-only origins
+(its own startup warning: "using localhost as default CORS origin"). A
+real student's browser reaches `guardrails_proxy.py`/`llama-server` through
+this site's OOD reverse proxy, whose `Origin` is never `localhost`, so
+every browser request's response was silently missing
+`Access-Control-Allow-Origin` -- `llama-server` still computed and logged
+an answer, the browser just discarded it, which read indistinguishably
+from "tool calls aren't working" (confirmed in testing: chat and tool
+calls alike were affected, not just tool calls specifically). `--cors-origins`
+is now set explicitly to this site's own OOD-facing hostnames
+(`SiteConfig.cors_allowed_origins`, see `config/site.yml.example`) --
+naming exactly the origins real clients already arrive from, not `*`. This
+only controls which origins a *browser* will let its own JS read a
+response from; it has no bearing on authentication, which is still
+`--api-key-file` downstream exactly as described above, and a non-browser
+client (`curl`, a raw SDK call) was never subject to CORS in the first
+place.
+
 ## Guardrails: enforced at the network layer for remote clients, not a content filter
 
 `llama-server` is not reachable directly *over the network*. It listens on

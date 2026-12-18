@@ -10,6 +10,7 @@
 # student_lookup_partition: batch,preempt
 # container_dir: /cluster/tufts/apps/container/ai/images
 # searxng_image: /cluster/tufts/ngc/images/searxng_2026.7.9.sif
+# cors_allowed_origins: https://ondemand-prod.pax.tufts.edu,https://ondemand-p01.pax.tufts.edu,https://ondemand-p02.pax.tufts.edu
 #
 # Not covered here: lib/class_tiers.rb (the GPU constraint/model-catalog
 # table) and the model paths inside it -- see README.md section 1.

@@ -197,6 +197,14 @@ mkdir -p "$SEARXNG_DIR"
 SEARXNG_CACHE_DIR="$(mktemp -d "${TMPDIR:-$PWD}/searxng-cache.XXXXXX")"
 chmod 700 "$SEARXNG_CACHE_DIR"
 
+# Single source of truth for which engines settings.yml's keep_only list
+# enables below AND which engines mcp_tools.py's web_search asks SearXNG
+# for (passed down via the "env" block in mcp-servers.json, further down in
+# this same file) -- a comma list rather than two copies in two different
+# syntaxes (YAML here, a Python string there) that a future engine change
+# could edit one of and silently miss the other.
+SEARXNG_ENGINES="arxiv,github,stackoverflow,pypi,wikipedia"
+
 if [ ! -f "$SEARXNG_SETTINGS" ]; then
     SEARXNG_SECRET_KEY="$(openssl rand -hex 32)"
     # google/bing removed entirely, not just rate-limited: testing showed
@@ -218,30 +226,23 @@ if [ ! -f "$SEARXNG_SETTINGS" ]; then
     # Reminder for future engine changes: "keep_only" only FILTERS the list
     # by name, it does NOT clear an engine's own "disabled" flag (google/bing
     # both ship disabled by default -- the bug that caused a prior "only
-    # wikipedia actually works" failure). Any engine added here needs an
-    # explicit "disabled: false" override too, not just a keep_only entry.
+    # wikipedia actually works" failure). Both YAML blocks below are
+    # generated from $SEARXNG_ENGINES, not hand-duplicated, so an engine
+    # added there picks up its own "disabled: false" override automatically.
+    SEARXNG_KEEP_ONLY_YAML=""
+    SEARXNG_ENGINES_YAML=""
+    IFS=',' read -ra _searxng_engine_arr <<< "$SEARXNG_ENGINES"
+    for _searxng_engine in "${_searxng_engine_arr[@]}"; do
+        SEARXNG_KEEP_ONLY_YAML+="      - ${_searxng_engine}"$'\n'
+        SEARXNG_ENGINES_YAML+="  - name: ${_searxng_engine}"$'\n'"    disabled: false"$'\n'
+    done
     cat > "$SEARXNG_SETTINGS" <<EOF
 use_default_settings:
   engines:
     keep_only:
-      - arxiv
-      - github
-      - stackoverflow
-      - pypi
-      - wikipedia
-
+${SEARXNG_KEEP_ONLY_YAML}
 engines:
-  - name: arxiv
-    disabled: false
-  - name: github
-    disabled: false
-  - name: stackoverflow
-    disabled: false
-  - name: pypi
-    disabled: false
-  - name: wikipedia
-    disabled: false
-
+${SEARXNG_ENGINES_YAML}
 server:
   bind_address: "127.0.0.1"
   port: 8888
@@ -411,7 +412,7 @@ cat > "$mcp_config" <<EOF
     "tools": {
       "command": "python3",
       "args": ["$mcp_tools_script"],
-      "env": {"SEARXNG_PORT": "$SEARXNG_PORT"},
+      "env": {"SEARXNG_PORT": "$SEARXNG_PORT", "SEARXNG_ENGINES": "$SEARXNG_ENGINES"},
       "timeout_ms": 20000
     }
   }
@@ -459,6 +460,22 @@ ARGS=(
     --metrics
     --api-key-file "$key_file"
     --mcp-servers-config "$mcp_config"
+    # Required because MCP/tools are enabled: llama-server then defaults its
+    # CORS allowlist to localhost-only origins (see its own startup warning,
+    # "using localhost as default CORS origin"), but every real client here
+    # reaches guardrails_proxy.py (and therefore llama-server) through OOD's
+    # reverse proxy, whose Origin header is one of this site's own OOD
+    # frontend hostnames, not localhost -- without this, llama-server still
+    # computes a response (visible in its own logs) but withholds
+    # Access-Control-Allow-Origin, so the browser discards it and chat/tool
+    # calls silently appear to hang or fail. Site-specific (see
+    # SiteConfig.cors_allowed_origins / config/site.yml.example): at Tufts,
+    # ondemand-prod is currently just a DNS alias for ondemand-p01, but a
+    # student's browser Origin reflects whichever hostname they used, not
+    # the IP it resolved to, so all of a site's OOD-facing hostnames need
+    # listing (--cors-origins takes a comma-separated list, not repeated
+    # flags/space-separated values).
+    --cors-origins "<%= SiteConfig.cors_allowed_origins %>"
 )
 if [ -n "$mmproj_file" ]; then
     ARGS+=(--mmproj "$mmproj_file")
